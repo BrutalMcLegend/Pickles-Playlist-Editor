@@ -42,3 +42,7 @@ it was the only ui framework I knew. When the need to convert to WinUI3 arose,
 Claude did the heavy lifting of this rote task.
 
 Localization strings were authored by Claude.
+
+## Live Playback
+
+The Live Playback feature was designed and implemented with assistance from RubyT and Shadow. The existing playlist editor, original author credits, and MIT license are retained.

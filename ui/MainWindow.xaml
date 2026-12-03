@@ -172,6 +172,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
             <Slider x:Name="SeekSlider" Grid.Row="0"
@@ -222,6 +223,42 @@
                     <Slider x:Name="VolumeSlider" Width="100" Minimum="0" Maximum="100" Value="100"
                             IsThumbToolTipEnabled="False"
                             ValueChanged="VolumeSlider_ValueChanged"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- Penumbra-controlled playback stays separate from the local audio preview above. -->
+            <Grid Grid.Row="2" Margin="4,4,4,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                    <TextBlock Text="Live Playback" FontSize="12" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="LiveCurrentLabel" Text="Select a playlist or song to begin" FontSize="12"
+                               TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="LiveElapsedLabel" Text="0:00" FontSize="11" Opacity="0.7"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Button x:Name="LivePreviousButton" Click="LivePreviousButton_Click" IsEnabled="False"
+                            Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Previous Song">
+                        <FontIcon Glyph="&#xE892;"/>
+                    </Button>
+                    <Button x:Name="LivePlayStopButton" Click="LivePlayStopButton_Click"
+                            Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Play or stop Live Playback">
+                        <FontIcon x:Name="LivePlayStopIcon" Glyph="&#xE768;"/>
+                    </Button>
+                    <Button x:Name="LiveNextButton" Click="LiveNextButton_Click" IsEnabled="False"
+                            Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Next Song">
+                        <FontIcon Glyph="&#xE893;"/>
+                    </Button>
+                </StackPanel>
+                <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,4,0">
+                    <TextBlock Text="Up Next" FontSize="11" Opacity="0.7" HorizontalAlignment="Right"/>
+                    <TextBlock x:Name="LiveUpcomingLabel" Text="—" FontSize="12" TextTrimming="CharacterEllipsis"
+                               HorizontalAlignment="Right"/>
+                    <TextBlock x:Name="LiveMessageLabel" Text="" FontSize="11" Opacity="0.8"
+                               TextTrimming="CharacterEllipsis" HorizontalAlignment="Right"/>
                 </StackPanel>
             </Grid>
         </Grid>

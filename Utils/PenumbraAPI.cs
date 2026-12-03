@@ -124,6 +124,34 @@ namespace Pickles_Playlist_Editor.Utils
             return await Request("/reloadmod", args).ConfigureAwait(false);
         }
 
+        /// <summary>
+        /// Selects one entry in one Penumbra option group for the configured mod.
+        /// The playlist name is the group name and the song name is its selected option.
+        /// </summary>
+        internal static Task<ApiResult> SetModSetting(string modPath, string modName, string groupName, string optionName)
+        {
+            var settings = new Dictionary<string, List<string>>
+            {
+                [groupName] = new List<string> { optionName },
+            };
+
+            var request = new
+            {
+                CollectionId = (Guid?)null,
+                ModPath = modPath,
+                ModName = modName,
+                Settings = settings,
+            };
+
+            return Request("/setmodsettings", request);
+        }
+
+        /// <summary>Requests Penumbra to redraw the local player after a selection change.</summary>
+        internal static Task<ApiResult> RedrawPlayer()
+        {
+            return Request("/redraw", new { ObjectTableIndex = 0 });
+        }
+
         private static readonly HttpClient _Client = new()
         {
             BaseAddress = new System.Uri("http://localhost:42069"),

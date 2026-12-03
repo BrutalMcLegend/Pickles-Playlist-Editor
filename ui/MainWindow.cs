@@ -42,6 +42,7 @@ namespace Pickles_Playlist_Editor
             this.InitializeComponent();
             _uiDispatcherQueue = DispatcherQueue;
             InitializePlaybackTimer();
+            InitializeLivePlayback();
 
             // Apply system dark/light theme — WinUI 3 doesn't do this automatically
             var uiSettings = new Windows.UI.ViewManagement.UISettings();
@@ -95,6 +96,7 @@ namespace Pickles_Playlist_Editor
                 // Don't let a debounced Penumbra reload get dropped by closing mid-countdown.
                 Playlist.FlushPenumbraMod();
                 DisposeAiScore();
+                DisposeLivePlayback();
                 PrepareForExit();
             };
         }

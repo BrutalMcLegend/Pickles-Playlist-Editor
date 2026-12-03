@@ -8,6 +8,12 @@ BACKUP YOUR DJ MOD BEFORE USING THIS EDITOR!  I AM NOT RESPONSIBLE FOR ANY CORRU
 
 Tired of hearing ads and talking over the music at your venues? Become a mare dj! This program gives you drag and drop addition of new songs to your dj mod. It automatically encodes from mp3, ogg, flac and m4a to scd, imports to your mod and refreshes it. Or you can import from youtube directly. The program will optionally automatically normalize volume, saving you a step in audacity. You can shuffle, sort and organize your songs, with aid of automatic song length and beats per minute detection. Playback your scd files directly in the program without booting the game. You can also put your own pictures on the DJ table and the laptop.
 
+## Live Playback
+
+Live Playback can send a selected playlist to Penumbra and advance its song options automatically. Enable Penumbra's HTTP API in Penumbra settings, then select a playlist or one of its songs and use the Live Playback controls beneath the local preview controls. The player shows the current song, elapsed time, and upcoming song; Previous Song and Next Song change the live selection, and Play/Stop starts or stops it.
+
+The first selection is applied and allowed 1.5 seconds to settle before Penumbra is asked to redraw the player. During playback, the next song is selected 10 seconds before the current song ends, then Penumbra is asked to redraw at the track boundary. Playback stops automatically after the final song. Live Playback uses the song order and duration data from the selected playlist; songs need readable SCD durations for automatic scheduling.
+
 
 You'll need a dj mod first. There are a few publicaly available ones. The original dj mod by pickles is available in this discord server: https://discord.gg/7BhHanDqd8
 
