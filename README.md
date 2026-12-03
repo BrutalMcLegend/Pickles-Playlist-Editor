@@ -20,7 +20,7 @@ You'll need a dj mod first. There are a few publicaly available ones. The origin
 This program makes it easy to drag and drop your favorite songs into your mod of choice.
 
 Setup
-1) Download and run the exe in the releases link. https://github.com/solona-m/Pickles-Playlist-Editor/releases/latest/download/PicklesPlaylistEditor-win-Setup.exe
+1) Download and run the exe in the releases link. https://github.com/BrutalMcLegend/Pickles-Playlist-Editor/releases/latest/download/PicklesPlaylistEditor-win-Setup.exe
 a.	NOTE: Windows is pissy about non-commercial software. You may need to click more info and run anyway on the smartscreen filter.
 
 2) That setup exe is the only thing you need to download. When setup completes, the program launches. You can also launch it from your start menu.

@@ -1,0 +1,6 @@
+Pickles Playlist Editor 3.1.0
+
+Original author: Solona (solona-m)
+Live Playback contributors: RubyT and Shadow
+
+License: MIT. See LICENSE for the full license text.

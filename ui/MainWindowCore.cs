@@ -693,7 +693,7 @@ namespace Pickles_Playlist_Editor
                 // shape the older build does not understand, and installing over it would corrupt
                 // the mod. Waiting is slower; rolling back is destructive.
                 var mgr = new UpdateManager(new GithubSource(
-                    "https://github.com/solona-m/Pickles-Playlist-Editor", null, followPrereleases));
+                    "https://github.com/BrutalMcLegend/Pickles-Playlist-Editor", null, followPrereleases));
 
                 var update = await mgr.CheckForUpdatesAsync();
                 if (update == null) return;

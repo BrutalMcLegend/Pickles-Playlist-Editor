@@ -23,7 +23,7 @@ jobs:
       PROJECT_FILE: Pickles Playlist Editor.csproj
       APP_ID: PicklesPlaylistEditor
       APP_TITLE: Pickles Playlist Editor
-      APP_AUTHORS: solona-m
+      APP_AUTHORS: "solona-m, RubyT, Shadow"
       MAIN_EXE: Pickles Playlist Editor.exe
       RID: win-x64
       VPK_VERSION: 1.2.161
@@ -77,6 +77,12 @@ jobs:
             /p:FileVersion=${{ steps.version.outputs.assemblyVersion }} `
             /p:InformationalVersion=${{ steps.version.outputs.version }}
 
+      - name: Create portable ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force Releases | Out-Null
+          Compress-Archive -Path 'publish\*' -DestinationPath 'Releases\PicklesPlaylistEditor.zip' -CompressionLevel Optimal
+
       - name: Install Velopack CLI
         shell: pwsh
         run: |
@@ -111,7 +117,7 @@ jobs:
         run: |
           vpk upload github `
             --repoUrl $env:REPO_URL `
-            --token '${{ secrets.RELEASE_TOKEN }}' `
+            --token '${{ secrets.GITHUB_TOKEN }}' `
             --outputDir Releases `
             --publish `
             --merge `
