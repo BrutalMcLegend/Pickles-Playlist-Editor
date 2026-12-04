@@ -1,13 +1,16 @@
 ﻿<?xml version="1.0" encoding="utf-8" ?>
 <item>
-  <version>3.1.0.0</version>
+  <version>3.2.0.0</version>
   <url>https://github.com/BrutalMcLegend/Pickles-Playlist-Editor/releases/latest/download/PicklesPlaylistEditor.zip</url>
   <!-- Changelog can be plain text or HTML. Use CDATA to include markup safely. -->
   <changelog>
     <![CDATA[
-    <h3>What's new in 3.1.0.0</h3>
+    <h3>What's new in 3.2.0.0</h3>
     <ul>
-      <li>Added Live Playback controls that drive a playlist through Penumbra, prepare the next song before the track ends, and stop cleanly at the end.</li>
+      <li>Live Playback can now repeat the current song or the playlist, and shuffle the current playback run without changing the saved playlist.</li>
+      <li>Live repeat detects songs with built-in SCD looping and lets them loop naturally; songs without built-in looping are redrawn when they end.</li>
+      <li>Repeat and shuffle settings can be changed during playback. A song already queued for transition remains queued.</li>
+      <li>Live Playback drives a playlist through Penumbra, prepares the next song before the track ends, and stops cleanly at the end.</li>
       <li>Created SCD files should now open and verify more reliably in VFXEditor.</li>
       <li>Adding songs from your computer now opens the file picker correctly.</li>
       <li>Settings now detect available SCD paths from the selected Penumbra mod and let you choose one from a dropdown.</li>

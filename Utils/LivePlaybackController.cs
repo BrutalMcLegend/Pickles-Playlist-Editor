@@ -1,18 +1,27 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace Pickles_Playlist_Editor.Utils
 {
-    /// <summary>One song in the immutable order captured when Live Playback starts.</summary>
+    internal enum LiveRepeatMode
+    {
+        None,
+        Song,
+        Playlist,
+    }
+
+    /// <summary>One song in the current Live Playback order.</summary>
     internal sealed class LiveTrack
     {
         public string Name { get; init; } = string.Empty;
         public string ScdPath { get; init; } = string.Empty;
         public TimeSpan Duration { get; set; }
+        public bool? HasBuiltInLoop { get; set; }
     }
 
     internal sealed class LivePlaybackSnapshot
@@ -26,6 +35,7 @@ namespace Pickles_Playlist_Editor.Utils
         public string Message { get; init; } = string.Empty;
         public bool CanPrevious { get; init; }
         public bool CanNext { get; init; }
+        public LiveRepeatMode RepeatMode { get; init; }
     }
 
     /// <summary>
@@ -43,7 +53,12 @@ namespace Pickles_Playlist_Editor.Utils
         private readonly string _modName;
         private readonly string _playlistName;
         private readonly string _offName;
-        private readonly IReadOnlyList<LiveTrack> _tracks;
+        private IReadOnlyList<LiveTrack> _tracks;
+        private readonly IReadOnlyList<LiveTrack> _originalTracks;
+        private LiveRepeatMode _repeatMode;
+        private bool _shuffleEnabled;
+        private bool _shuffleNeedsCycleStartApply;
+        private TaskCompletionSource<bool> _repeatModeChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly Stopwatch _stopwatch = new();
         private CancellationTokenSource? _runCts;
         private int _generation;
@@ -56,13 +71,17 @@ namespace Pickles_Playlist_Editor.Utils
         public event Action<LivePlaybackSnapshot>? Changed;
 
         public LivePlaybackController(string modPath, string modName, string playlistName,
-            string offName, IReadOnlyList<LiveTrack> tracks)
+            string offName, IReadOnlyList<LiveTrack> tracks, IReadOnlyList<LiveTrack> originalTracks,
+            LiveRepeatMode repeatMode, bool shuffleEnabled)
         {
             _modPath = modPath;
             _modName = modName;
             _playlistName = playlistName;
             _offName = offName;
-            _tracks = tracks;
+            _tracks = tracks.ToArray();
+            _originalTracks = originalTracks.ToArray();
+            _repeatMode = repeatMode;
+            _shuffleEnabled = shuffleEnabled;
         }
 
         public LivePlaybackSnapshot Snapshot()
@@ -75,32 +94,91 @@ namespace Pickles_Playlist_Editor.Utils
                     IsPlaying = index >= 0,
                     IsTransitioning = _isTransitioning,
                     CurrentSong = index >= 0 ? _tracks[index].Name : string.Empty,
-                    UpcomingSong = index >= 0 && index + 1 < _tracks.Count ? _tracks[index + 1].Name : string.Empty,
+                    UpcomingSong = GetUpcomingSongLocked(index),
                     Elapsed = index >= 0 ? _stopwatch.Elapsed : TimeSpan.Zero,
                     Duration = index >= 0 ? _tracks[index].Duration : TimeSpan.Zero,
                     Message = _message,
-                    CanPrevious = index > 0,
-                    CanNext = index >= 0 && index + 1 < _tracks.Count,
+                    CanPrevious = index > 0 || (_repeatMode == LiveRepeatMode.Playlist && _tracks.Count > 1),
+                    CanNext = index >= 0 && (index + 1 < _tracks.Count || (_repeatMode == LiveRepeatMode.Playlist && _tracks.Count > 1)),
+                    RepeatMode = _repeatMode,
                 };
             }
         }
 
         public Task StartAsync(int index) => TransitionAsync(index, wasPrepared: false);
 
+        public void SetRepeatMode(LiveRepeatMode repeatMode)
+        {
+            TaskCompletionSource<bool> changed;
+            lock (_sync)
+            {
+                if (_repeatMode == repeatMode) return;
+                _repeatMode = repeatMode;
+                changed = _repeatModeChanged;
+                _repeatModeChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+            changed.TrySetResult(true);
+            Publish();
+        }
+
+        public async Task SetShuffleAsync(bool enabled)
+        {
+            if (_disposed) return;
+            await _transitionGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                lock (_sync)
+                {
+                    if (_shuffleEnabled == enabled) return;
+
+                    int pinnedThrough = _preparedIndex >= 0 ? _preparedIndex : _currentIndex;
+                    bool queuedAcrossWrap = _preparedIndex >= 0 && _preparedIndex < _currentIndex;
+                    bool atPlaylistEnd = _currentIndex == _tracks.Count - 1 && _repeatMode == LiveRepeatMode.Playlist;
+                    if (queuedAcrossWrap || atPlaylistEnd)
+                    {
+                        _shuffleNeedsCycleStartApply = true;
+                        _shuffleEnabled = enabled;
+                    }
+                    else
+                    {
+                        ReorderRemainingLocked(pinnedThrough, enabled);
+                        _shuffleEnabled = enabled;
+                    }
+                }
+                Publish();
+            }
+            finally
+            {
+                _transitionGate.Release();
+            }
+        }
+
         public Task NextAsync()
         {
             lock (_sync)
-                return _currentIndex >= 0 && _currentIndex + 1 < _tracks.Count
-                    ? TransitionAsync(_currentIndex + 1, _preparedIndex == _currentIndex + 1)
+            {
+                int next = _currentIndex + 1;
+                if (_currentIndex >= 0 && next >= _tracks.Count && _repeatMode == LiveRepeatMode.Playlist)
+                    next = 0;
+                return _currentIndex >= 0 && next < _tracks.Count &&
+                    (next != _currentIndex || _repeatMode == LiveRepeatMode.Playlist)
+                    ? TransitionAsync(next, _preparedIndex == next)
                     : Task.CompletedTask;
+            }
         }
 
         public Task PreviousAsync()
         {
             lock (_sync)
-                return _currentIndex > 0
-                    ? TransitionAsync(_currentIndex - 1, _preparedIndex == _currentIndex - 1)
+            {
+                int previous = _currentIndex - 1;
+                if (_currentIndex == 0 && _repeatMode == LiveRepeatMode.Playlist)
+                    previous = _tracks.Count - 1;
+                return _currentIndex >= 0 && previous >= 0 &&
+                    (previous != _currentIndex || _repeatMode == LiveRepeatMode.Playlist)
+                    ? TransitionAsync(previous, _preparedIndex == previous)
                     : Task.CompletedTask;
+            }
         }
 
         private async Task TransitionAsync(int index, bool wasPrepared)
@@ -188,8 +266,23 @@ namespace Pickles_Playlist_Editor.Utils
                 while (IsCurrent(generation, token))
                 {
                     int current;
-                    lock (_sync) current = _currentIndex;
+                    LiveRepeatMode repeatMode;
+                    lock (_sync)
+                    {
+                        current = _currentIndex;
+                        repeatMode = _repeatMode;
+                    }
                     if (current < 0) return;
+
+                    bool repeatCurrent = IsRepeatCurrent(repeatMode);
+                    if (repeatCurrent && await EnsureBuiltInLoopAsync(current, generation, token).ConfigureAwait(false))
+                    {
+                        // Duration is display-only when the SCD itself loops; a failed duration
+                        // read must not stop a song that Penumbra is already looping natively.
+                        await EnsureDurationAsync(current, generation, token).ConfigureAwait(false);
+                        await WaitForRepeatModeChangeAsync(repeatMode, generation, token).ConfigureAwait(false);
+                        continue;
+                    }
 
                     TimeSpan duration = await EnsureDurationAsync(current, generation, token).ConfigureAwait(false);
                     if (duration <= TimeSpan.Zero)
@@ -198,33 +291,78 @@ namespace Pickles_Playlist_Editor.Utils
                         return;
                     }
 
-                    int next = current + 1;
-                    if (next < _tracks.Count)
+                    if (repeatCurrent)
                     {
-                        await DelayUntilAsync(duration - QueueLead, token).ConfigureAwait(false);
+                        await DelayUntilAsync(duration, token).ConfigureAwait(false);
                         if (!IsCurrent(generation, token)) return;
 
-                        lock (_sync)
-                        {
-                            if (_preparedIndex == next)
-                                goto WaitForTrackEnd;
-                        }
+                        bool stillRepeating;
+                        lock (_sync) stillRepeating = IsRepeatCurrent(_repeatMode);
+                        if (!stillRepeating) continue;
 
                         await _transitionGate.WaitAsync(token).ConfigureAwait(false);
                         try
                         {
                             if (!IsCurrent(generation, token)) return;
-                            if (!await SelectAsync(_tracks[next].Name, generation, token).ConfigureAwait(false)) return;
+                            lock (_sync) stillRepeating = IsRepeatCurrent(_repeatMode);
+                            if (!stillRepeating) continue;
+                            if (!await RedrawAsync(generation, token).ConfigureAwait(false)) return;
                             lock (_sync)
                             {
                                 if (generation != _generation) return;
-                                _preparedIndex = next;
+                                _message = string.Empty;
+                                _stopwatch.Restart();
                             }
                             Publish();
                         }
                         finally { _transitionGate.Release(); }
+                        continue;
+                    }
 
-                    WaitForTrackEnd:
+                    int next = current + 1;
+                    if (next >= _tracks.Count && repeatMode == LiveRepeatMode.Playlist)
+                        next = 0;
+
+                    if (next < _tracks.Count)
+                    {
+                        await DelayUntilAsync(duration - QueueLead, token).ConfigureAwait(false);
+                        if (!IsCurrent(generation, token)) return;
+
+                        bool alreadyPrepared;
+                        bool settingsChanged;
+                        lock (_sync)
+                        {
+                            alreadyPrepared = _preparedIndex == next;
+                            settingsChanged = _repeatMode != repeatMode;
+                        }
+                        if (settingsChanged && !alreadyPrepared) continue;
+
+                        if (!alreadyPrepared)
+                        {
+                            await _transitionGate.WaitAsync(token).ConfigureAwait(false);
+                            try
+                            {
+                                if (!IsCurrent(generation, token)) return;
+                                lock (_sync)
+                                {
+                                    alreadyPrepared = _preparedIndex == next;
+                                    settingsChanged = _repeatMode != repeatMode;
+                                }
+                                if (!alreadyPrepared && !settingsChanged)
+                                {
+                                    if (!await SelectAsync(_tracks[next].Name, generation, token).ConfigureAwait(false)) return;
+                                    lock (_sync)
+                                    {
+                                        if (generation != _generation) return;
+                                        _preparedIndex = next;
+                                    }
+                                    Publish();
+                                }
+                            }
+                            finally { _transitionGate.Release(); }
+                        }
+                        if (settingsChanged && !alreadyPrepared) continue;
+
                         await DelayUntilAsync(duration, token).ConfigureAwait(false);
                         if (!IsCurrent(generation, token)) return;
 
@@ -240,6 +378,11 @@ namespace Pickles_Playlist_Editor.Utils
                                 _preparedIndex = -1;
                                 _message = string.Empty;
                                 _stopwatch.Restart();
+                                if (next == 0 && _shuffleNeedsCycleStartApply)
+                                {
+                                    ReorderRemainingLocked(0, _shuffleEnabled);
+                                    _shuffleNeedsCycleStartApply = false;
+                                }
                             }
                             Publish();
                         }
@@ -250,10 +393,16 @@ namespace Pickles_Playlist_Editor.Utils
                         await DelayUntilAsync(duration, token).ConfigureAwait(false);
                         if (!IsCurrent(generation, token)) return;
 
+                        bool modeUnchanged;
+                        lock (_sync) modeUnchanged = _repeatMode == repeatMode;
+                        if (!modeUnchanged) continue;
+
                         await _transitionGate.WaitAsync(token).ConfigureAwait(false);
                         try
                         {
                             if (!IsCurrent(generation, token)) return;
+                            lock (_sync) modeUnchanged = _repeatMode == repeatMode;
+                            if (!modeUnchanged) continue;
                             if (!await SelectAsync(_offName, generation, token).ConfigureAwait(false)) return;
                             if (!await RedrawAsync(generation, token).ConfigureAwait(false)) return;
                             ClearPlayback(generation, string.Empty);
@@ -264,6 +413,91 @@ namespace Pickles_Playlist_Editor.Utils
                 }
             }
             catch (OperationCanceledException) { }
+        }
+
+        private string GetUpcomingSongLocked(int index)
+        {
+            if (index < 0) return string.Empty;
+            if (index + 1 < _tracks.Count) return _tracks[index + 1].Name;
+            return _repeatMode == LiveRepeatMode.Playlist && _tracks.Count > 0
+                ? _tracks[0].Name
+                : string.Empty;
+        }
+
+        private bool IsRepeatCurrent(LiveRepeatMode repeatMode) =>
+            repeatMode == LiveRepeatMode.Song ||
+            (repeatMode == LiveRepeatMode.Playlist && _tracks.Count == 1);
+
+        private async Task WaitForRepeatModeChangeAsync(LiveRepeatMode expectedMode, int generation, CancellationToken token)
+        {
+            Task changed;
+            lock (_sync)
+            {
+                if (_repeatMode != expectedMode || generation != _generation)
+                    return;
+                changed = _repeatModeChanged.Task;
+            }
+
+            Task cancelled = Task.Delay(Timeout.InfiniteTimeSpan, token);
+            await Task.WhenAny(changed, cancelled).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+        }
+
+        private static void ShuffleInPlace(LiveTrack[] tracks)
+        {
+            for (int i = tracks.Length - 1; i > 0; i--)
+            {
+                int j = Random.Shared.Next(i + 1);
+                (tracks[i], tracks[j]) = (tracks[j], tracks[i]);
+            }
+        }
+
+        private void ReorderRemainingLocked(int pinnedThrough, bool shuffle)
+        {
+            LiveTrack[] prefix = _tracks.Take(pinnedThrough + 1).ToArray();
+            LiveTrack[] remaining = _tracks.Skip(pinnedThrough + 1).ToArray();
+            if (shuffle)
+            {
+                ShuffleInPlace(remaining);
+            }
+            else
+            {
+                var originalOrder = _originalTracks
+                    .Select((track, index) => (track, index))
+                    .ToDictionary(pair => pair.track, pair => pair.index);
+                Array.Sort(remaining, (left, right) => originalOrder[left].CompareTo(originalOrder[right]));
+            }
+            _tracks = prefix.Concat(remaining).ToArray();
+        }
+
+        private async Task<bool> EnsureBuiltInLoopAsync(int index, int generation, CancellationToken token)
+        {
+            string path;
+            lock (_sync)
+            {
+                if (_tracks[index].HasBuiltInLoop.HasValue)
+                    return _tracks[index].HasBuiltInLoop == true;
+                path = _tracks[index].ScdPath;
+            }
+
+            bool hasLoop = false;
+            if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+            {
+                try
+                {
+                    hasLoop = await Task.Run(() => ScdLoopDetector.HasBuiltInLoop(path), token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch { hasLoop = false; }
+            }
+
+            if (!IsCurrent(generation, token)) return false;
+            lock (_sync)
+            {
+                if (generation != _generation) return false;
+                _tracks[index].HasBuiltInLoop = hasLoop;
+            }
+            return hasLoop;
         }
 
         private async Task<TimeSpan> EnsureDurationAsync(int index, int generation, CancellationToken token)

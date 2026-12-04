@@ -48,6 +48,17 @@ namespace Pickles_Playlist_Editor
                 await _livePlayback.NextAsync();
         }
 
+        private void LiveRepeatModeComboBox_SelectionChanged(object sender, Microsoft.UI.Xaml.Controls.SelectionChangedEventArgs e)
+        {
+            _livePlayback?.SetRepeatMode(GetSelectedRepeatMode());
+        }
+
+        private async void LiveShuffleCheckBox_Click(object sender, RoutedEventArgs e)
+        {
+            if (_livePlayback != null)
+                await _livePlayback.SetShuffleAsync(LiveShuffleCheckBox.IsChecked == true);
+        }
+
         private async Task StartLivePlaybackAsync()
         {
             List<PlaylistNodeContent> selected = SelectedNodes();
@@ -84,7 +95,7 @@ namespace Pickles_Playlist_Editor
                         .Count(o => !string.Equals(o.Name, "Off", StringComparison.OrdinalIgnoreCase));
             }
 
-            LiveTrack[] tracks = playlist.Options
+            LiveTrack[] originalTracks = playlist.Options
                 .Where(o => o != null && !string.Equals(o.Name, "Off", StringComparison.OrdinalIgnoreCase))
                 .Select(o => new LiveTrack
                 {
@@ -93,15 +104,24 @@ namespace Pickles_Playlist_Editor
                     Duration = BPMDetector.TryGetCachedDuration(Playlist.GetScdPath(o)) ?? TimeSpan.Zero,
                 })
                 .ToArray();
+            LiveTrack[] tracks = originalTracks;
 
             if (tracks.Length == 0)
             {
                 await ShowDialogAsync("Live Playback", "This playlist contains no songs.");
                 return;
             }
+
+            if (LiveShuffleCheckBox.IsChecked == true)
+            {
+                tracks = ShuffleTracks((LiveTrack[])originalTracks.Clone(),
+                    node?.Level == 2 ? Math.Clamp(requestedIndex, 0, tracks.Length - 1) : -1);
+                requestedIndex = 0;
+            }
             _livePlayback?.Dispose();
             var controller = new LivePlaybackController(
-                modPath, modPath, playlist.Name, off.Name, tracks);
+                modPath, modPath, playlist.Name, off.Name, tracks, originalTracks,
+                GetSelectedRepeatMode(), LiveShuffleCheckBox.IsChecked == true);
             _livePlayback = controller;
             controller.Changed += snapshot =>
             {
@@ -131,11 +151,46 @@ namespace Pickles_Playlist_Editor
                     ? $"{FormatTime(snapshot.Elapsed)} / {FormatTime(snapshot.Duration)}"
                     : FormatTime(snapshot.Elapsed)
                 : "0:00";
-            LiveUpcomingLabel.Text = string.IsNullOrEmpty(snapshot.UpcomingSong) ? "—" : snapshot.UpcomingSong;
+            LiveUpcomingTitle.Text = snapshot.RepeatMode == LiveRepeatMode.Song ? "Repeating" : "Up Next";
+            LiveUpcomingLabel.Text = snapshot.RepeatMode == LiveRepeatMode.Song
+                ? snapshot.CurrentSong
+                : string.IsNullOrEmpty(snapshot.UpcomingSong) ? "-" : snapshot.UpcomingSong;
             LiveMessageLabel.Text = snapshot.IsPlaying ? snapshot.Message : string.Empty;
             LivePreviousButton.IsEnabled = snapshot.IsPlaying && snapshot.CanPrevious;
             LiveNextButton.IsEnabled = snapshot.IsPlaying && snapshot.CanNext;
             LivePlayStopIcon.Glyph = snapshot.IsPlaying || snapshot.IsTransitioning ? "\uE71A" : "\uE768";
+            bool playbackStarted = snapshot.IsPlaying;
+            LiveRepeatModeComboBox.IsEnabled = playbackStarted || !snapshot.IsTransitioning;
+            LiveShuffleCheckBox.IsEnabled = playbackStarted || !snapshot.IsTransitioning;
+        }
+
+        private LiveRepeatMode GetSelectedRepeatMode() => LiveRepeatModeComboBox.SelectedIndex switch
+        {
+            1 => LiveRepeatMode.Song,
+            2 => LiveRepeatMode.Playlist,
+            _ => LiveRepeatMode.None,
+        };
+
+        private static LiveTrack[] ShuffleTracks(LiveTrack[] tracks, int fixedFirstIndex)
+        {
+            if (fixedFirstIndex < 0)
+            {
+                for (int i = tracks.Length - 1; i > 0; i--)
+                {
+                    int j = Random.Shared.Next(i + 1);
+                    (tracks[i], tracks[j]) = (tracks[j], tracks[i]);
+                }
+                return tracks;
+            }
+
+            LiveTrack first = tracks[fixedFirstIndex];
+            LiveTrack[] remaining = tracks.Where((_, index) => index != fixedFirstIndex).ToArray();
+            for (int i = remaining.Length - 1; i > 0; i--)
+            {
+                int j = Random.Shared.Next(i + 1);
+                (remaining[i], remaining[j]) = (remaining[j], remaining[i]);
+            }
+            return new[] { first }.Concat(remaining).ToArray();
         }
 
         private void DisposeLivePlayback()
